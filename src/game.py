@@ -1,0 +1,462 @@
+# game.py
+
+# Game which controls the loop that runs Space Invaders
+
+# In this file:
+# - pygame inits
+# - Game states (waiting, playing, game over, name entry, scoreboard)
+# - Collisions between bullets, aliens, shields, mystery ship and the player
+# - HUD drawing
+# - Game over timer and respawn delay
+
+# imports
+#
+import random
+import pygame
+import utils
+import scores
+from player import Player
+from alien_grid import AlienGrid
+from shield import build_shields
+
+# Game class
+#
+class Game:
+
+    # Initialize the game
+    #
+    def __init__(self):
+        self.screen = None
+        self.clock  = None
+
+        # Fonts are made in start_game after pygame is initialized
+        #
+        self.font_big   = None
+        self.font_med   = None
+        self.font_small = None
+
+        # Name the player types in at the end
+        #
+        self.name = ""
+
+        # Set up the very first game
+        #
+        self.new_game()
+
+    # Reset everything for a brand new game
+    #
+    def new_game(self):
+        self.player = Player()
+        self.wave   = 1
+        self.name   = ""
+        self.start_wave()
+
+    # Set up a wave, the grid starts lower each wave
+    #
+    def start_wave(self):
+        self.grid          = AlienGrid(self.wave)
+        self.shields       = build_shields()
+        self.alien_bullets = []
+        self.mystery       = None
+        self.player.bullet = None
+
+        # Timers in ms until the next alien shot and the next mystery ship
+        #
+        self.fire_timer    = random.randint(utils.ALIEN_FIRE_MIN, utils.ALIEN_FIRE_MAX)
+        self.mystery_timer = random.randint(utils.MYSTERY_MIN_DELAY, utils.MYSTERY_MAX_DELAY)
+
+        # Short pause that shows the wave number
+        #
+        self.set_wait("WAVE " + str(self.wave), utils.WAVE_TIME)
+
+    # Freeze the game for a number of ms while a message shows
+    #
+    def set_wait(self, text, ms):
+        self.state      = 'waiting'
+        self.wait_text  = text
+        self.wait_timer = ms
+
+    # Start game and initialize the window
+    #
+    def start_game(self):
+
+        # initialize pygame
+        #
+        pygame.init()
+
+        # Draw the window for the game
+        #
+        self.screen = pygame.display.set_mode((utils.X, utils.Y))
+        self.clock  = pygame.time.Clock()
+        pygame.display.set_caption("Space Invaders")
+
+        # Load the fonts
+        #
+        self.font_big   = pygame.font.Font(None, 64)
+        self.font_med   = pygame.font.Font(None, 36)
+        self.font_small = pygame.font.Font(None, 26)
+
+    # Quit pygame, called by main after the loop ends
+    #
+    def quit_game(self):
+        pygame.quit()
+
+    # Handle the window close button and key presses
+    #
+    def events(self):
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                utils.RUNNING = False
+
+            # Player controls, only while playing
+            #
+            if self.state == 'playing':
+                self.player.player_controls(event)
+
+            # Typing the 3 character name
+            #
+            if self.state == 'name_entry' and event.type == pygame.KEYDOWN:
+                self.name_input(event)
+
+            # Scoreboard choices, Enter = play again, Escape = quit
+            #
+            if self.state == 'scoreboard' and event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_RETURN:
+                    self.new_game()
+                elif event.key == pygame.K_ESCAPE:
+                    utils.RUNNING = False
+
+    # Typing in the name, letters and numbers only
+    #
+    def name_input(self, event):
+        if event.key == pygame.K_BACKSPACE:
+            self.name = self.name[:-1]
+
+        # Enter saves the score once there are 3 characters
+        #
+        elif event.key == pygame.K_RETURN:
+            if len(self.name) == utils.NAME_LEN:
+                scores.save_score(utils.SCORE_PATH, self.name, self.player.score)
+                self.state = 'scoreboard'
+
+        # Add the character
+        #
+        else:
+            char = event.unicode.upper()
+            if len(char) == 1 and char.isascii() and char.isalnum() and len(self.name) < utils.NAME_LEN:
+                self.name += char
+
+    # The game is over, show GAME OVER for about 5 seconds
+    #
+    def end_game(self):
+        self.state       = 'game_over'
+        self.over_timer  = utils.GAME_OVER_TIME
+        self.player.alive = False
+
+    # Update the game and draw everything, called every loop
+    #
+    def update_screen(self):
+
+        # Time since the last frame in ms, capped so a lag spike does not teleport things
+        #
+        dt = min(self.clock.tick(utils.FPS), 50)
+
+        # Update depending on the state
+        #
+        if self.state == 'playing':
+            self.update_playing(dt)
+
+        # Waiting: wave start or respawn delay
+        #
+        elif self.state == 'waiting':
+            self.wait_timer -= dt
+            if self.wait_timer <= 0:
+                self.player.respawn()
+                self.state = 'playing'
+
+        # Game over timer then go to the name entry screen
+        #
+        elif self.state == 'game_over':
+            self.over_timer -= dt
+            if self.over_timer <= 0:
+                self.name  = ""
+                self.state = 'name_entry'
+
+        # Draw
+        #
+        self.draw()
+        pygame.display.flip()
+
+    # Everything that happens while playing
+    #
+    def update_playing(self, dt):
+
+        # Player ship and bullet
+        #
+        self.player.move()
+        self.player.update_bullet()
+
+        # Alien block movement
+        #
+        self.grid.update(dt)
+
+        # Aliens, mystery ship and shooting
+        #
+        self.check_player_bullet()
+        self.update_mystery(dt)
+        self.update_alien_fire(dt)
+        self.update_alien_bullets()
+
+        # Aliens walking into a shield eat it
+        #
+        for rect in self.grid.alive_rects():
+            for shield in self.shields:
+                shield.hit(rect)
+
+        # Aliens reached the player, game over no matter how many lives are left
+        #
+        if self.grid.lowest_bottom() >= self.player.y:
+            self.end_game()
+
+        # All aliens dead, next wave
+        #
+        elif self.grid.alien_count == 0:
+            self.wave += 1
+            self.start_wave()
+
+    # Check the player bullet against the aliens, mystery ship and shields
+    #
+    def check_player_bullet(self):
+        bullet = self.player.bullet
+        if bullet is None:
+            return
+
+        # Alien hit
+        #
+        points = self.grid.hit(bullet)
+        if points > 0:
+            self.player.add_score(points)
+            self.player.bullet_hit()
+            return
+
+        # Mystery ship hit
+        #
+        if self.mystery is not None and bullet.colliderect(self.mystery_rect()):
+            self.player.add_score(self.mystery['points'])
+            self.player.bullet_hit()
+            self.mystery = None
+            return
+
+        # Shield hit, the player bullet chips it too
+        #
+        for shield in self.shields:
+            if shield.hit(bullet):
+                self.player.bullet_hit()
+                return
+
+    # Hitbox of the mystery ship
+    #
+    def mystery_rect(self):
+        return pygame.Rect(int(self.mystery['x']), utils.MYSTERY_Y,
+                           utils.MYSTERY_WIDTH, utils.MYSTERY_HEIGHT)
+
+    # Mystery ship flies across the top every so often
+    #
+    def update_mystery(self, dt):
+
+        # Count down to the next flyby
+        #
+        if self.mystery is None:
+            self.mystery_timer -= dt
+            if self.mystery_timer <= 0:
+
+                # Start from a random side
+                #
+                if random.random() < 0.5:
+                    start, direction = -utils.MYSTERY_WIDTH, 1
+                else:
+                    start, direction = utils.X, -1
+                self.mystery = {
+                    'x': float(start),
+                    'dir': direction,
+                    'points': random.choice(utils.MYSTERY_POINTS),
+                }
+            return
+
+        # Fly across, gone once it leaves the other side
+        #
+        self.mystery['x'] += self.mystery['dir'] * utils.MYSTERY_SPEED
+        if self.mystery['x'] < -utils.MYSTERY_WIDTH or self.mystery['x'] > utils.X:
+            self.mystery = None
+            self.mystery_timer = random.randint(utils.MYSTERY_MIN_DELAY, utils.MYSTERY_MAX_DELAY)
+
+    # Aliens shoot at random
+    #
+    def update_alien_fire(self, dt):
+        self.fire_timer -= dt
+        if self.fire_timer <= 0:
+            self.fire_timer = random.randint(utils.ALIEN_FIRE_MIN, utils.ALIEN_FIRE_MAX)
+
+            # Only a few alien bullets in the air at once
+            #
+            if len(self.alien_bullets) < utils.ALIEN_MAX_BULLETS:
+                bullet = self.grid.shoot()
+                if bullet is not None:
+                    self.alien_bullets.append(bullet)
+
+    # Move the alien bullets and check what they hit
+    #
+    def update_alien_bullets(self):
+        remaining = []
+        for bullet in self.alien_bullets:
+            bullet.y += utils.ALIEN_BULLET_SPEED
+
+            # Left the bottom of the screen
+            #
+            if bullet.top > utils.Y:
+                continue
+
+            # Chips a shield
+            #
+            hit_shield = False
+            for shield in self.shields:
+                if shield.hit(bullet):
+                    hit_shield = True
+                    break
+            if hit_shield:
+                continue
+
+            # Hit the player, lose a life
+            #
+            if self.player.alive and bullet.colliderect(self.player.get_rect()):
+                self.player_hit()
+                return
+            remaining.append(bullet)
+        self.alien_bullets = remaining
+
+    # Player was hit
+    #
+    def player_hit(self):
+        self.player.lose_life()
+        self.alien_bullets = []
+
+        # Out of lives, game over
+        #
+        if self.player.lives <= 0:
+            self.end_game()
+
+        # Otherwise wait about 5 seconds then respawn
+        #
+        else:
+            self.set_wait("GET READY", utils.RESPAWN_TIME)
+
+    # Draw a line of text, centered on x
+    #
+    def draw_text(self, text, font, color, cx, y):
+        image = font.render(text, True, color)
+        self.screen.blit(image, (cx - image.get_width() // 2, y))
+
+    # Draw everything
+    #
+    def draw(self):
+        self.screen.fill(utils.BLACK)
+
+        # Name entry and scoreboard have their own full screens
+        #
+        if self.state in ('name_entry', 'scoreboard'):
+            self.draw_scoreboard()
+            return
+
+        # The game board
+        #
+        self.grid.draw(self.screen)
+        for shield in self.shields:
+            shield.draw(self.screen)
+        self.player.draw(self.screen)
+        for bullet in self.alien_bullets:
+            pygame.draw.rect(self.screen, utils.YELLOW, bullet)
+        if self.mystery is not None:
+            self.draw_mystery()
+        self.draw_hud()
+
+        # Messages on top of the board
+        #
+        if self.state == 'waiting':
+            text = self.wait_text
+            if text == "GET READY":
+                text += "  " + str(self.wait_timer // 1000 + 1)
+            self.draw_text(text, self.font_big, utils.WHITE, utils.X // 2, 300)
+        elif self.state == 'game_over':
+            self.draw_text("GAME OVER", self.font_big, utils.RED, utils.X // 2, 280)
+            self.draw_text("SCORE  " + str(self.player.score), self.font_med, utils.WHITE, utils.X // 2, 340)
+
+    # Mystery ship picture
+    #
+    def draw_mystery(self):
+        rect = self.mystery_rect()
+        pygame.draw.ellipse(self.screen, utils.RED, (rect.x, rect.y + 6, rect.width, rect.height - 6))
+        pygame.draw.ellipse(self.screen, utils.PINK, (rect.x + 12, rect.y, rect.width - 24, 14))
+
+    # HUD: score, wave, ground line and lives
+    #
+    def draw_hud(self):
+
+        # Score and wave across the top
+        #
+        score = self.font_med.render("SCORE  " + str(self.player.score).zfill(5), True, utils.WHITE)
+        self.screen.blit(score, (20, 15))
+        wave = self.font_med.render("WAVE  " + str(self.wave), True, utils.WHITE)
+        self.screen.blit(wave, (utils.X - wave.get_width() - 20, 15))
+
+        # Ground line
+        #
+        pygame.draw.line(self.screen, utils.GREEN, (0, 650), (utils.X, 650), 2)
+
+        # Lives, a number and a ship icon for each spare life
+        #
+        lives = self.font_med.render("LIVES  " + str(self.player.lives), True, utils.WHITE)
+        self.screen.blit(lives, (20, 662))
+        for i in range(max(0, self.player.lives - 1)):
+            ix = 150 + i * 40
+            pygame.draw.rect(self.screen, utils.GREEN, (ix, 673, 28, 10))
+            pygame.draw.rect(self.screen, utils.GREEN, (ix + 11, 668, 6, 6))
+
+    # Top 5 screen with the name entry
+    #
+    def draw_scoreboard(self):
+        self.draw_text("TOP 5 SCORES", self.font_big, utils.YELLOW, utils.X // 2, 60)
+
+        # The 5 rows from the txt file
+        #
+        top = scores.top_five(utils.SCORE_PATH)
+        for i in range(utils.TOP_N):
+            if i < len(top):
+                name, score = top[i]
+                line = str(i + 1) + ".   " + name + "   " + str(score).rjust(6)
+            else:
+                line = str(i + 1) + ".   ---          0"
+
+            # Highlight the name the player just saved
+            #
+            color = utils.GREEN if (self.state == 'scoreboard' and i < len(top) and top[i][0] == self.name) else utils.WHITE
+            self.draw_text(line, self.font_med, color, utils.X // 2, 150 + i * 45)
+
+        # Final score of this run
+        #
+        self.draw_text("YOUR SCORE  " + str(self.player.score), self.font_med, utils.CYAN, utils.X // 2, 400)
+
+        # Typing the name
+        #
+        if self.state == 'name_entry':
+            shown = self.name.ljust(utils.NAME_LEN, "_")
+            self.draw_text("ENTER NAME:  " + "  ".join(shown), self.font_med, utils.WHITE, utils.X // 2, 470)
+            if len(self.name) == utils.NAME_LEN:
+                self.draw_text("PRESS ENTER TO SAVE", self.font_small, utils.GRAY, utils.X // 2, 520)
+
+        # Saved, play again or quit
+        #
+        else:
+            self.draw_text("SCORE SAVED", self.font_med, utils.GREEN, utils.X // 2, 470)
+            self.draw_text("ENTER = PLAY AGAIN     ESC = QUIT", self.font_small, utils.GRAY, utils.X // 2, 520)
+#
+# End of file
