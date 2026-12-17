@@ -107,8 +107,29 @@ MYSTERY_MAX_DELAY = 25000
 # Timers in milliseconds
 #
 GAME_OVER_TIME = 5000
-RESPAWN_TIME   = 5000
+RESPAWN_TIME   = 2000
+EXPLOSION_TIME = 800
 WAVE_TIME      = 2000
+
+# Boss, shows up every 5th wave
+# Speed is pixels per second, the fire delay is ms
+# Bonus is paid on the kill and drops every second of the fight
+#
+BOSS_EVERY       = 5
+BOSS_HEALTH      = 20
+BOSS_HEALTH_STEP = 5
+BOSS_PIXEL       = 10
+BOSS_Y           = 100
+BOSS_SPEED       = 70
+BOSS_SPEED_STEP  = 4
+BOSS_FIRE_DELAY  = 1400
+BOSS_BONUS       = 1000
+BOSS_BONUS_DECAY = 20
+BOSS_BONUS_MIN   = 300
+
+# Stars in the background
+#
+STAR_COUNT = 90
 
 # Score file
 # Folder name matches the one already in the repo
@@ -116,6 +137,7 @@ WAVE_TIME      = 2000
 BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
 SCORE_PATH = os.path.join(BASE_DIR, '..', 'assests', 'scores.txt')
 FONT_PATH  = os.path.join(BASE_DIR, '..', 'assests', 'ARCADECLASSIC.TTF')
+SOUND_DIR  = os.path.join(BASE_DIR, '..', 'assests', 'sounds')
 TOP_N      = 5
 NAME_LEN   = 3
 #

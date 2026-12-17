@@ -5,9 +5,11 @@
 # In this file:
 # - pygame inits
 # - Game states (waiting, playing, game over, name entry, scoreboard)
-# - Collisions between bullets, aliens, shields, mystery ship and the player
+# - Collisions between bullets, aliens, boss, shields, mystery ship and the player
+# - Boss wave every 5th wave
+# - Sounds and star background
 # - HUD drawing
-# - Game over timer and respawn delay
+# - Game over timer, ship explosion and respawn delay
 
 # imports
 #
@@ -18,6 +20,9 @@ import scores
 from player import Player
 from alien_grid import AlienGrid
 from shield import build_shields
+from boss import Boss
+from stars import Stars
+from sounds import Sounds
 
 # Game class
 #
@@ -35,6 +40,11 @@ class Game:
         self.font_med   = None
         self.font_small = None
 
+        # Sounds are loaded in start_game, the stars can be made right away
+        #
+        self.sounds = None
+        self.stars  = Stars()
+
         # Name the player types in at the end
         #
         self.name = ""
@@ -47,14 +57,25 @@ class Game:
     #
     def new_game(self):
         self.player = Player()
-        self.wave   = 1
+        self.wave   = 4
         self.name   = ""
         self.start_wave()
 
-    # Set up a wave, the grid starts lower each wave
+    # Set up a wave, every 5th wave is a boss, otherwise the alien grid
     #
     def start_wave(self):
-        self.grid          = AlienGrid(self.wave)
+        if self.wave % utils.BOSS_EVERY == 0:
+            self.grid = None
+            self.boss = Boss(self.wave // utils.BOSS_EVERY)
+            banner    = "BOSS WAVE"
+        else:
+            self.grid = AlienGrid(self.wave)
+            self.boss = None
+            banner    = "WAVE " + str(self.wave)
+
+        # Line under the banner, only used after a boss kill
+        #
+        self.bonus_text = ""
         self.shields       = build_shields()
         self.alien_bullets = []
         self.mystery       = None
@@ -67,7 +88,7 @@ class Game:
 
         # Short pause that shows the wave number
         #
-        self.set_wait("WAVE " + str(self.wave), utils.WAVE_TIME)
+        self.set_wait(banner, utils.WAVE_TIME)
 
     # Freeze the game for a number of ms while a message shows
     #
@@ -80,9 +101,11 @@ class Game:
     #
     def start_game(self):
 
-        # initialize pygame
+        # initialize pygame, a small audio buffer keeps the sounds from lagging
         #
+        pygame.mixer.pre_init(44100, -16, 1, 512)
         pygame.init()
+        self.sounds = Sounds()
 
         # Draw the window for the game
         #
@@ -111,7 +134,8 @@ class Game:
             # Player controls, only while playing
             #
             if self.state == 'playing':
-                self.player.player_controls(event)
+                if self.player.player_controls(event):
+                    self.sounds.play("player_shot")
 
             # Typing the 3 character name
             #
@@ -182,6 +206,14 @@ class Game:
                 self.name  = ""
                 self.state = 'name_entry'
 
+        # The explosion keeps moving even while the game is frozen
+        #
+        self.player.update_explosion(dt)
+
+        # The ufo sound only plays while the mystery ship is flying
+        #
+        self.sounds.set_ufo(self.state == 'playing' and self.mystery is not None)
+
         # Draw
         #
         self.draw()
@@ -196,16 +228,28 @@ class Game:
         self.player.move()
         self.player.update_bullet()
 
-        # Alien block movement
+        # Alien block or boss movement
         #
-        self.grid.update(dt)
+        if self.boss is None:
+            self.grid.update(dt)
+        else:
+            self.boss.update(dt)
 
         # Aliens, mystery ship and shooting
         #
         self.check_player_bullet()
-        self.update_mystery(dt)
+        # No mystery ship during a boss fight
+        #
+        if self.boss is None:
+            self.update_mystery(dt)
         self.update_alien_fire(dt)
         self.update_alien_bullets()
+
+        # Boss waves have their own ending
+        #
+        if self.boss is not None:
+            self.check_boss_dead()
+            return
 
         # Aliens walking into a shield eat it
         #
@@ -217,28 +261,52 @@ class Game:
         # Dead aliens are skipped so an empty row never counts
         #
         if self.grid.lowest_bottom() >= utils.GROUND_Y:
+            self.player.explode()
+            self.sounds.play("explosion")
             self.end_game()
 
         # All aliens dead, next wave
+        # If the ship is exploding this waits until it is back
         #
-        elif self.grid.alien_count == 0:
+        elif self.grid.alien_count == 0 and self.state == 'playing':
             self.wave += 1
             self.start_wave()
 
-    # Check the player bullet against the aliens, mystery ship and shields
+    # Boss killed: pay the bonus and move on to the next wave
+    #
+    def check_boss_dead(self):
+        if self.boss.is_dead() and self.state == 'playing':
+            bonus = self.boss.bonus()
+            self.player.add_score(bonus)
+            self.sounds.play("explosion")
+            self.wave += 1
+            self.start_wave()
+            self.bonus_text = "BOSS BONUS " + str(bonus)
+
+    # Check the player bullet against the aliens, boss, mystery ship and shields
     #
     def check_player_bullet(self):
         bullet = self.player.bullet
         if bullet is None:
             return
 
+        # Boss hit, no points per hit, the bonus is paid when it dies
+        #
+        if self.boss is not None:
+            if self.boss.hit(bullet):
+                self.player.bullet_hit()
+                self.sounds.play("alien_hit")
+                return
+
         # Alien hit
         #
-        points = self.grid.hit(bullet)
-        if points > 0:
-            self.player.add_score(points)
-            self.player.bullet_hit()
-            return
+        else:
+            points = self.grid.hit(bullet)
+            if points > 0:
+                self.player.add_score(points)
+                self.player.bullet_hit()
+                self.sounds.play("alien_hit")
+                return
 
         # Mystery ship hit
         #
@@ -246,6 +314,7 @@ class Game:
             self.player.add_score(self.mystery['points'])
             self.player.bullet_hit()
             self.mystery = None
+            self.sounds.play("alien_hit")
             return
 
         # Shield hit, the player bullet chips it too
@@ -291,9 +360,16 @@ class Game:
             self.mystery = None
             self.mystery_timer = random.randint(utils.MYSTERY_MIN_DELAY, utils.MYSTERY_MAX_DELAY)
 
-    # Aliens shoot at random
+    # Aliens shoot at random, the boss shoots volleys
     #
     def update_alien_fire(self, dt):
+        if self.boss is not None:
+            volley = self.boss.shoot(dt)
+            if volley:
+                self.alien_bullets.extend(volley)
+                self.sounds.play("alien_shot")
+            return
+
         self.fire_timer -= dt
         if self.fire_timer <= 0:
             self.fire_timer = random.randint(utils.ALIEN_FIRE_MIN, utils.ALIEN_FIRE_MAX)
@@ -304,6 +380,7 @@ class Game:
                 bullet = self.grid.shoot()
                 if bullet is not None:
                     self.alien_bullets.append(bullet)
+                    self.sounds.play("alien_shot")
 
     # Move the alien bullets and check what they hit
     #
@@ -339,6 +416,8 @@ class Game:
     #
     def player_hit(self):
         self.player.lose_life()
+        self.player.explode()
+        self.sounds.play("explosion")
         self.alien_bullets = []
 
         # Out of lives, game over
@@ -346,10 +425,10 @@ class Game:
         if self.player.lives <= 0:
             self.end_game()
 
-        # Otherwise wait about 5 seconds then respawn
+        # Otherwise play the explosion, wait 2 seconds, then respawn (no message)
         #
         else:
-            self.set_wait("GET READY", utils.RESPAWN_TIME)
+            self.set_wait("", utils.EXPLOSION_TIME + utils.RESPAWN_TIME)
 
     # Draw a line of text, centered on x
     #
@@ -361,6 +440,7 @@ class Game:
     #
     def draw(self):
         self.screen.fill(utils.BLACK)
+        self.stars.draw(self.screen)
 
         # Name entry and scoreboard have their own full screens
         #
@@ -370,7 +450,10 @@ class Game:
 
         # The game board
         #
-        self.grid.draw(self.screen)
+        if self.boss is None:
+            self.grid.draw(self.screen)
+        else:
+            self.boss.draw(self.screen)
         for shield in self.shields:
             shield.draw(self.screen)
         self.player.draw(self.screen)
@@ -382,11 +465,10 @@ class Game:
 
         # Messages on top of the board
         #
-        if self.state == 'waiting':
-            text = self.wait_text
-            if text == "GET READY":
-                text += "  " + str(self.wait_timer // 1000 + 1)
-            self.draw_text(text, self.font_big, utils.WHITE, utils.X // 2, 300)
+        if self.state == 'waiting' and self.wait_text:
+            self.draw_text(self.wait_text, self.font_big, utils.WHITE, utils.X // 2, 300)
+            if self.bonus_text:
+                self.draw_text(self.bonus_text, self.font_med, utils.YELLOW, utils.X // 2, 370)
         elif self.state == 'game_over':
             self.draw_text("GAME OVER", self.font_big, utils.RED, utils.X // 2, 280)
             self.draw_text("SCORE  " + str(self.player.score), self.font_med, utils.WHITE, utils.X // 2, 340)
@@ -398,7 +480,7 @@ class Game:
         pygame.draw.ellipse(self.screen, utils.RED, (rect.x, rect.y + 6, rect.width, rect.height - 6))
         pygame.draw.ellipse(self.screen, utils.PINK, (rect.x + 12, rect.y, rect.width - 24, 14))
 
-    # HUD: score, wave, ground line and lives
+    # HUD: score, wave, boss bonus, ground line and lives
     #
     def draw_hud(self):
 
@@ -408,6 +490,11 @@ class Game:
         self.screen.blit(score, (20, 15))
         wave = self.font_med.render("WAVE  " + str(self.wave), True, utils.WHITE)
         self.screen.blit(wave, (utils.X - wave.get_width() - 20, 15))
+
+        # Current boss bonus, under the health bar
+        #
+        if self.boss is not None and not self.boss.is_dead():
+            self.draw_text("BONUS " + str(self.boss.bonus()), self.font_small, utils.YELLOW, utils.X // 2, 74)
 
         # Ground line
         #
