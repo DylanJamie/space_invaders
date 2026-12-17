@@ -42,9 +42,9 @@ GRAY   = (120, 120, 120)
 PLAYER_WIDTH   = 40
 PLAYER_HEIGHT  = 20
 PLAYER_Y       = 620
-PLAYER_SPEED   = 5
+PLAYER_SPEED   = 6
 PLAYER_LIVES   = 3
-BULLET_SPEED   = 9
+BULLET_SPEED   = 11
 BULLET_WIDTH   = 4
 BULLET_HEIGHT  = 14
 
@@ -54,27 +54,27 @@ ALIEN_ROWS     = 5
 ALIEN_COLS     = 11
 ALIEN_WIDTH    = 33
 ALIEN_HEIGHT   = 24
-ALIEN_PITCH_X  = 44
+ALIEN_PITCH_X  = 38
 ALIEN_PITCH_Y  = 34
-GRID_START_X   = 50
+GRID_START_X   = 93
 GRID_START_Y   = 110
 GRID_MARGIN    = 20
 
 # How far each new wave starts lower, and the most it can start lowered
 #
 WAVE_DROP      = 20
-WAVE_DROP_MAX  = 160
+WAVE_DROP_MAX  = 120
 
 # How far the formation drops each time it hits an edge
 #
-ALIEN_DROP     = 20
+ALIEN_DROP     = 12
 
 # Alien speed equation
 # speed (pixels per second) = BASE + (aliens killed * INCREMENT)
-# 55 aliens = 30 px/s, 1 alien = 30 + (54 * 5) = 300 px/s
+# 55 aliens = 20 px/s, 1 alien = 20 + (54 * 3) = 182 px/s
 #
-ALIEN_BASE_SPEED  = 30
-ALIEN_SPEED_STEP  = 5
+ALIEN_BASE_SPEED  = 20
+ALIEN_SPEED_STEP  = 3
 
 # Points per alien row, row 0 is the top row
 #
@@ -82,10 +82,10 @@ ROW_POINTS = [30, 20, 20, 10, 10]
 
 # Alien bullets
 #
-ALIEN_BULLET_SPEED = 4
-ALIEN_MAX_BULLETS  = 3
-ALIEN_FIRE_MIN     = 500
-ALIEN_FIRE_MAX     = 1400
+ALIEN_BULLET_SPEED = 3
+ALIEN_MAX_BULLETS  = 2
+ALIEN_FIRE_MIN     = 900
+ALIEN_FIRE_MAX     = 2200
 
 # Shields
 #
@@ -114,6 +114,7 @@ WAVE_TIME      = 2000
 #
 BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
 SCORE_PATH = os.path.join(BASE_DIR, '..', 'assests', 'scores.txt')
+FONT_PATH  = os.path.join(BASE_DIR, '..', 'assests', 'ARCADECLASSIC.TTF')
 TOP_N      = 5
 NAME_LEN   = 3
 #

@@ -92,9 +92,9 @@ class Game:
 
         # Load the fonts
         #
-        self.font_big   = pygame.font.Font(None, 64)
-        self.font_med   = pygame.font.Font(None, 36)
-        self.font_small = pygame.font.Font(None, 26)
+        self.font_big   = pygame.font.Font(utils.FONT_PATH, 56)
+        self.font_med   = pygame.font.Font(utils.FONT_PATH, 30)
+        self.font_small = pygame.font.Font(utils.FONT_PATH, 22)
 
     # Quit pygame, called by main after the loop ends
     #
