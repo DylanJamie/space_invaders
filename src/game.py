@@ -213,9 +213,10 @@ class Game:
             for shield in self.shields:
                 shield.hit(rect)
 
-        # Aliens reached the player, game over no matter how many lives are left
+        # The lowest alien that is still alive reached the ground, game over no matter how many lives are left
+        # Dead aliens are skipped so an empty row never counts
         #
-        if self.grid.lowest_bottom() >= self.player.y:
+        if self.grid.lowest_bottom() >= utils.GROUND_Y:
             self.end_game()
 
         # All aliens dead, next wave
@@ -410,7 +411,7 @@ class Game:
 
         # Ground line
         #
-        pygame.draw.line(self.screen, utils.GREEN, (0, 650), (utils.X, 650), 2)
+        pygame.draw.line(self.screen, utils.GREEN, (0, utils.GROUND_Y), (utils.X, utils.GROUND_Y), 2)
 
         # Lives, a number and a ship icon for each spare life
         #
@@ -432,9 +433,9 @@ class Game:
         for i in range(utils.TOP_N):
             if i < len(top):
                 name, score = top[i]
-                line = str(i + 1) + ".   " + name + "   " + str(score).rjust(6)
+                line = str(i + 1) + "    " + name + "    " + str(score).rjust(6)
             else:
-                line = str(i + 1) + ".   ---          0"
+                line = str(i + 1) + "    NONE         0"
 
             # Highlight the name the player just saved
             #
@@ -448,15 +449,22 @@ class Game:
         # Typing the name
         #
         if self.state == 'name_entry':
-            shown = self.name.ljust(utils.NAME_LEN, "_")
-            self.draw_text("ENTER NAME:  " + "  ".join(shown), self.font_med, utils.WHITE, utils.X // 2, 470)
+            self.draw_text("ENTER NAME", self.font_med, utils.WHITE, utils.X // 2, 450)
+
+            # The arcade font has no underscore, so each letter slot gets a drawn line under it
+            #
+            for i in range(utils.NAME_LEN):
+                sx = utils.X // 2 + (i - 1) * 50
+                if i < len(self.name):
+                    self.draw_text(self.name[i], self.font_big, utils.WHITE, sx, 480)
+                pygame.draw.line(self.screen, utils.WHITE, (sx - 18, 535), (sx + 18, 535), 4)
             if len(self.name) == utils.NAME_LEN:
-                self.draw_text("PRESS ENTER TO SAVE", self.font_small, utils.GRAY, utils.X // 2, 520)
+                self.draw_text("PRESS ENTER TO SAVE", self.font_small, utils.GRAY, utils.X // 2, 560)
 
         # Saved, play again or quit
         #
         else:
             self.draw_text("SCORE SAVED", self.font_med, utils.GREEN, utils.X // 2, 470)
-            self.draw_text("ENTER = PLAY AGAIN     ESC = QUIT", self.font_small, utils.GRAY, utils.X // 2, 520)
+            self.draw_text("ENTER TO PLAY AGAIN     ESC TO QUIT", self.font_small, utils.GRAY, utils.X // 2, 520)
 #
 # End of file
