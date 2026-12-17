@@ -57,7 +57,7 @@ class Game:
     #
     def new_game(self):
         self.player = Player()
-        self.wave   = 4
+        self.wave   = 1
         self.name   = ""
         self.start_wave()
 
